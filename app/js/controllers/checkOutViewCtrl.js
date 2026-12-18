@@ -16,31 +16,84 @@ function ($scope, $routeParams, $location, $filter, $rootScope, $451, User, Orde
 	$scope.hasOrderConfig = OrderConfig.hasConfig($scope.currentOrder, $scope.user);
 	$scope.checkOutSection = $scope.hasOrderConfig ? 'order' : 'shipping';
 
+	if($scope.user.Type !== 'TempCustomer' && $scope.user.CustomFields.length > 0){
+        angular.forEach($scope.user.CustomFields, function(field){
+            if(field.Name === "ccsubmitdisabled" && field.Value === "true"){
+                $scope.ccsubmitdisabled = true;
+            }
+        });
+    }
+
+    function setSubmitCount(reset){
+    	var _submitCount = '451Cache.SubmitCount';
+		var submitCount = store.get(_submitCount);
+		if (reset){
+			submitCount = 0;
+		}
+		else{
+			if (!submitCount) {
+				submitCount = 1;
+			}
+			else{
+				submitCount++
+			}
+		}
+        store.set(_submitCount, submitCount);
+
+    };
+
     function submitOrder() {
 	    $scope.displayLoadingIndicator = true;
 		$scope.submitClicked = true;
 	    $scope.errorMessage = null;
-        Order.submit($scope.currentOrder,
-	        function(data) {
-				if ($scope.user.Company.GoogleAnalyticsCode) {
-					GoogleAnalytics.ecommerce(data, $scope.user);
-				}
-				$scope.user.CurrentOrderID = null;
-				User.save($scope.user, function(data) {
-			        $scope.user = data;
-	                $scope.displayLoadingIndicator = false;
-		        });
-		        $scope.currentOrder = null;
-		        $location.path('/order/new/' + data.ID);
-	        },
-	        function(ex) {
-				$scope.submitClicked = false;
-		        $scope.errorMessage = ex.Message;
+	    var _submitCount = '451Cache.SubmitCount';
+        var submitCount = store.get(_submitCount);
+        if(!$scope.ccsubmitdisabled && submitCount >= 3){
+        	angular.forEach($scope.user.CustomFields, function(field){
+	            if(field.Name == "ccsubmitdisabled"){
+	                field.Value = "true";
+	            }
+	        });
+	        User.save($scope.user, function(u){
+	            $scope.user = u;
+	            $scope.ccsubmitdisabled = true;
+		        $scope.errorMessage = null;
 		        $scope.displayLoadingIndicator = false;
 		        $scope.shippingUpdatingIndicator = false;
 		        $scope.shippingFetchIndicator = false;
-	        }
-        );
+	        });
+        }
+        else if($scope.ccsubmitdisabled){
+	        $scope.errorMessage = null;
+	        $scope.displayLoadingIndicator = false;
+	        $scope.shippingUpdatingIndicator = false;
+	        $scope.shippingFetchIndicator = false;
+        }
+        else{
+        	Order.submit($scope.currentOrder,
+		        function(data) {
+					if ($scope.user.Company.GoogleAnalyticsCode) {
+						GoogleAnalytics.ecommerce(data, $scope.user);
+					}
+					$scope.user.CurrentOrderID = null;
+					User.save($scope.user, function(data) {
+				        $scope.user = data;
+				        setSubmitCount(true);
+		                $scope.displayLoadingIndicator = false;
+			        });
+			        $scope.currentOrder = null;
+			        $location.path('/order/new/' + data.ID);
+		        },
+		        function(ex) {
+		        	setSubmitCount(false);
+					$scope.submitClicked = false;
+			        $scope.errorMessage = ex.Message;
+			        $scope.displayLoadingIndicator = false;
+			        $scope.shippingUpdatingIndicator = false;
+			        $scope.shippingFetchIndicator = false;
+		        }
+	        );
+        }
     };
 
 	$scope.$watch('currentOrder.CostCenter', function() {
